@@ -8,7 +8,7 @@ import {
   ThresholdsMode,
   TimeRange,
   toDataFrame,
-  toFixed,
+  DataFrame,
 } from '@grafana/data';
 import {
   Alert,
@@ -19,17 +19,15 @@ import {
   LegendDisplayMode,
   LineInterpolation,
   PanelContextProvider,
-  TimeSeries,
   TooltipDisplayMode,
-  TooltipPlugin,
   usePanelContext,
   useTheme2,
 } from '@grafana/ui';
-import { TIMESERIES_SAMPLE_LABEL } from 'constants/global';
+import { PanelRenderer } from '@grafana/runtime';
+import { DEFAULT_TIMESERIES_FLAG_COLOR, TIMESERIES_SAMPLE_LABEL } from 'constants/global';
 import React from 'react';
 import { usePanelProps } from 'utils/PanelPropsProvider';
-import { AnnotationsPlugin, isAnnotationEntityArray } from './AnnotationPlugin';
-import { AxisPropsReflection } from './AxisPropsReflection';
+import { isAnnotationEntityArray } from './annotationEntity';
 
 const FORECAST_LOWER_FIELD = 'forecast-lower';
 const FORECAST_UPPER_FIELD = 'forecast-upper';
@@ -90,7 +88,7 @@ export function SpcChart(props: Props) {
     onSeriesColorChange,
     forecastBounds,
   } = props;
-  const { timeZone, timeRange } = usePanelProps();
+  const { data, timeZone, timeRange } = usePanelProps();
   const theme = useTheme2();
 
   const dataFrames = React.useMemo(() => {
@@ -107,6 +105,7 @@ export function SpcChart(props: Props) {
         name: name,
         values: valField.values.map(() => value),
         config: {
+          custom: { showPoints: 'never' },
           color: {
             mode: FieldColorModeId.Fixed,
             fixedColor: color,
@@ -171,7 +170,7 @@ export function SpcChart(props: Props) {
     const hasTresholds = thresholds.steps.length > 0;
 
     const thresholdsStyle: GraphThresholdsStyleConfig = {
-      mode: GraphThresholdsStyleMode.Area,
+      mode: hasTresholds ? GraphThresholdsStyleMode.Area : GraphThresholdsStyleMode.Off,
     };
 
     const custom: GraphFieldConfig = {
@@ -289,16 +288,6 @@ export function SpcChart(props: Props) {
     valueField,
   ]);
 
-  const tweakAxis = React.useCallback(
-    (opts: AxisPropsReflection, forField: Field) => {
-      opts.formatValue = (value) => {
-        return value == null ? '' : typeof value === 'number' ? toFixed(value, decimals) : `${value}`;
-      };
-      return opts;
-    },
-    [decimals]
-  );
-
   const timeRangeFromData: TimeRange = React.useMemo(() => {
     const start = timeField?.values[0];
     const stop = timeField?.values[timeField?.values.length - 1];
@@ -322,43 +311,46 @@ export function SpcChart(props: Props) {
     return isAnnotationEntityArray(annArray) ? annArray : undefined;
   }, [valueField?.config?.custom?.annotations]);
 
+  const panelData = React.useMemo(() => {
+    const annotationFrames: DataFrame[] = (annotations ?? []).map((annotation) => {
+      const start = annotation.type === 'flag' ? annotation.time : annotation.timeStart ?? timeRangeFromData.from.valueOf();
+      const end = annotation.type === 'flag' ? start : annotation.timeEnd ?? timeRangeFromData.to.valueOf();
+      return toDataFrame({
+        fields: [
+          { name: 'time', type: FieldType.time, values: [start] },
+          { name: 'isRegion', type: FieldType.boolean, values: [annotation.type === 'region'] },
+          { name: 'timeEnd', type: FieldType.time, values: [end] },
+          { name: 'text', type: FieldType.string, values: [annotation.title ?? ''] },
+          { name: 'color', type: FieldType.string, values: [annotation.color ?? DEFAULT_TIMESERIES_FLAG_COLOR] },
+        ],
+      });
+    });
+    return { ...data, series: dataFrames ?? [], annotations: annotationFrames, timeRange: timeRangeFromData };
+  }, [annotations, data, dataFrames, timeRangeFromData]);
+
   if (!dataFrames) {
     return <Alert title="No Data" severity="warning" />;
   }
 
   return (
     <Wrapper onSeriesColorChange={onSeriesColorChange}>
-      <TimeSeries
+      <PanelRenderer
+        pluginId="timeseries"
+        title={dataFrameName}
         width={width}
         height={height}
-        frames={dataFrames}
+        data={panelData}
         timeZone={timeZone}
-        timeRange={timeRangeFromData}
-        tweakAxis={tweakAxis}
-        options={{}}
-        legend={{
-          showLegend: showLegend,
-          calcs: [],
-          displayMode: showLegend ? LegendDisplayMode.List : LegendDisplayMode.Hidden,
-          placement: 'bottom',
+        options={{
+          tooltip: { mode: TooltipDisplayMode.Multi },
+          legend: {
+            showLegend,
+            calcs: [],
+            displayMode: showLegend ? LegendDisplayMode.List : LegendDisplayMode.Hidden,
+            placement: 'bottom',
+          },
         }}
-      >
-        {(config, alignedDataFrame) => {
-          return (
-            <>
-              <TooltipPlugin
-                frames={dataFrames}
-                data={alignedDataFrame}
-                config={config}
-                mode={TooltipDisplayMode.Multi}
-                timeZone={timeZone}
-              />
-
-              {annotations && <AnnotationsPlugin annotations={annotations} config={config} timeZone={timeZone} />}
-            </>
-          );
-        }}
-      </TimeSeries>
+      />
     </Wrapper>
   );
 }
