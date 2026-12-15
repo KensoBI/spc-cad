@@ -105,6 +105,7 @@ export function SpcChart(props: Props) {
         name: name,
         values: valField.values.map(() => value),
         config: {
+          custom: { showPoints: 'never' },
           color: {
             mode: FieldColorModeId.Fixed,
             fixedColor: color,
@@ -169,7 +170,7 @@ export function SpcChart(props: Props) {
     const hasTresholds = thresholds.steps.length > 0;
 
     const thresholdsStyle: GraphThresholdsStyleConfig = {
-      mode: GraphThresholdsStyleMode.Area,
+      mode: hasTresholds ? GraphThresholdsStyleMode.Area : GraphThresholdsStyleMode.Off,
     };
 
     const custom: GraphFieldConfig = {
@@ -317,6 +318,7 @@ export function SpcChart(props: Props) {
       return toDataFrame({
         fields: [
           { name: 'time', type: FieldType.time, values: [start] },
+          { name: 'isRegion', type: FieldType.boolean, values: [annotation.type === 'region'] },
           { name: 'timeEnd', type: FieldType.time, values: [end] },
           { name: 'text', type: FieldType.string, values: [annotation.title ?? ''] },
           { name: 'color', type: FieldType.string, values: [annotation.color ?? DEFAULT_TIMESERIES_FLAG_COLOR] },
